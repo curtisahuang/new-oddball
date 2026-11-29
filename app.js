@@ -10,7 +10,9 @@
   const toastEl = $('#toast');
   const MIN_PLAYERS = 4;
   const MAX_PLAYERS = 12;
+  const FEEDBACK_EMAIL = 'curtisahuang+oddball@gmail.com';
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const { t } = window.I18N;
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const wait = (ms) => new Promise((r) => setTimeout(r, reduceMotion ? Math.min(ms, 120) : ms));
@@ -23,18 +25,23 @@
     }
     return a;
   };
-  // Split text into individually animated letters, keeping each word unbreakable.
+  // Split text into individually animated letters. Words separated by spaces stay
+  // unbreakable; text without spaces (e.g. Chinese/Japanese) may wrap between characters.
   const letters = (text) => {
     let i = 0;
+    const chars = (word) => [...word].map((ch) => `<span class="ltr" style="--i:${i++}">${esc(ch)}</span>`).join('');
+    if (!/\s/.test(text.trim())) return chars(text);
     return text
       .split(' ')
-      .map((word) => `<span class="word">${[...word].map((ch) => `<span class="ltr" style="--i:${i++}">${esc(ch)}</span>`).join('')}</span>`)
+      .map((word) => `<span class="word">${chars(word)}</span>`)
       .join(' ');
   };
   // Length of the longest single word, so long words can shrink instead of breaking mid-word.
   const longestWord = (text) => Math.max(...text.split(/\s+/).map((w) => [...w].length));
   const initial = (name) => esc([...name.trim()][0] || '?').toUpperCase();
   const badge = (p) => `<span class="badge" style="--h:${p.hue}">${initial(p.name)}</span>`;
+  const categoryName = () => t(`cat.${state.pair.category}`);
+  const playerName = (i) => (state.names[i] || '').trim() || t('player', { n: i + 1 });
 
   function restartAnim(el, cls) {
     if (!el) return;
@@ -60,13 +67,16 @@
   const state = {
     region: 'UK',
     count: 6,
-    names: [],
+    names: [], // what was typed; blanks get a default "Player N" name
     players: [], // { id, name, hue, word, isOddball, alive }
-    pair: null, // { crew, oddball }
+    pair: null, // { crew, oddball, category }
     round: 1,
+    starterRound: 0, // which round `starterId` was picked for
+    starterId: null,
     votes: {},
     tied: [],
     out: null,
+    revealed: false, // has the current elimination verdict been shown yet?
     winner: null, // 'crew' | 'oddball'
     peeked: new Set(),
     shown: null,
@@ -92,12 +102,12 @@
     } catch (e) {}
   }
 
-  // Draw a group of related words (2 or more), then pick two different words from it at
-  // random: one for the crew, one for the oddball. Any word can end up on either side.
   // Turn { Category: [[words], ...] } into [{ category, words }, ...].
   const withCategory = (byCategory = {}) =>
     Object.entries(byCategory).flatMap(([category, groups]) => groups.map((words) => ({ category, words })));
 
+  // Draw a group of related words (2 or more), then pick two different words from it at
+  // random: one for the crew, one for the oddball. Any word can end up on either side.
   function drawPair() {
     if (!state.deck.length) {
       // Everyday groups shared by every region, plus this region's local ones.
@@ -110,6 +120,7 @@
 
   // ---------- Rendering + transitions ----------
   let busy = false;
+  let currentScreen = null;
 
   function render(html, actions = {}) {
     stage.innerHTML = html;
@@ -131,6 +142,7 @@
     restartAnim(wipe, 'in');
     await wait(label ? 1150 : 720);
     closeModal();
+    currentScreen = screenFn;
     screenFn();
     window.scrollTo(0, 0);
     wipe.classList.remove('in');
@@ -141,16 +153,19 @@
   }
 
   // ---------- Screens ----------
+  // Every screen can be re-drawn at any time (e.g. after a language change) without
+  // changing the game: anything random is decided once and kept in `state`.
+
   function titleScreen() {
     render(
       `<section class="screen center">
         <h1 class="headline pop">
-          <span class="small-line">Let's play</span>
+          <span class="small-line">${t('title.small')}</span>
           <span class="logo">${letters('ODDBALL!')}</span>
         </h1>
-        <p class="lede pop">Everyone gets a secret word... except one sneaky so-and-so who gets a <i>different</i> one. And they don't even know it!</p>
-        <button class="btn btn-primary btn-xl pop" data-act="start">Let's go!</button>
-        <p class="fine pop">4–12 players · one device · zero chill</p>
+        <p class="lede pop">${t('title.lede')}</p>
+        <button class="btn btn-primary btn-xl pop" data-act="start">${t('title.go')}</button>
+        <p class="fine pop">${t('title.fine', { min: MIN_PLAYERS, max: MAX_PLAYERS })}</p>
       </section>`,
       { start: () => go(countScreen) }
     );
@@ -163,26 +178,26 @@
   function countScreen() {
     render(
       `<section class="screen center">
-        <h2 class="h2 pop">How many players?</h2>
-        <p class="lede pop">Round up the gang! You need at least ${MIN_PLAYERS}, and we can squeeze in up to ${MAX_PLAYERS}.</p>
+        <h2 class="h2 pop">${t('count.h')}</h2>
+        <p class="lede pop">${t('count.lede', { min: MIN_PLAYERS, max: MAX_PLAYERS })}</p>
         <div class="region pop">
-          <span class="region-label">Where are you playing?</span>
-          <div class="region-chips" role="radiogroup" aria-label="Word bank region">
+          <span class="region-label">${t('count.where')}</span>
+          <div class="region-chips" role="radiogroup" aria-label="${t('count.regionAria')}">
             ${Object.entries(window.WORD_PACKS)
               .map(
                 ([code, pack]) =>
-                  `<button class="region-chip ${code === state.region ? 'on' : ''}" role="radio" aria-checked="${code === state.region}" data-act="region" data-region="${code}"><span class="flag">${pack.flag}</span>${esc(pack.label)}</button>`
+                  `<button class="region-chip ${code === state.region ? 'on' : ''}" role="radio" aria-checked="${code === state.region}" data-act="region" data-region="${code}"><span class="flag">${pack.flag}</span>${esc(t(`region.${code}`) === `region.${code}` ? pack.label : t(`region.${code}`))}</button>`
               )
               .join('')}
           </div>
         </div>
         <div class="stepper pop" id="stepper">
-          <button class="btn btn-round" data-act="dec" aria-label="Fewer players">−</button>
+          <button class="btn btn-round" data-act="dec" aria-label="${t('count.fewer')}">−</button>
           <div class="count-num" id="countNum" aria-live="polite">${state.count}</div>
-          <button class="btn btn-round" data-act="inc" aria-label="More players">+</button>
+          <button class="btn btn-round" data-act="inc" aria-label="${t('count.more')}">+</button>
         </div>
         <div class="faces pop" id="faces">${faces()}</div>
-        <button class="btn btn-primary btn-xl pop" data-act="next">Next!</button>
+        <button class="btn btn-primary btn-xl pop" data-act="next">${t('count.next')}</button>
       </section>`,
       {
         dec: () => setCount(-1),
@@ -205,7 +220,7 @@
     const next = state.count + delta;
     if (next < MIN_PLAYERS || next > MAX_PLAYERS) {
       shake($('#stepper'));
-      toast(next < MIN_PLAYERS ? `Need at least ${MIN_PLAYERS} for a proper game!` : `${MAX_PLAYERS} is the max — it's a party, not a stadium!`);
+      toast(next < MIN_PLAYERS ? t('count.tooFew', { min: MIN_PLAYERS }) : t('count.tooMany', { max: MAX_PLAYERS }));
       return;
     }
     state.count = next;
@@ -221,20 +236,20 @@
       return `<label class="name-row card pop">
           <span class="badge" style="--h:${hue}">${i + 1}</span>
           <input class="input" type="text" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false"
-            enterkeyhint="${i === state.count - 1 ? 'done' : 'next'}" placeholder="Player ${i + 1}"
-            value="${esc(state.names[i] || '')}" data-idx="${i}" aria-label="Player ${i + 1} name">
+            enterkeyhint="${i === state.count - 1 ? 'done' : 'next'}" placeholder="${esc(t('player', { n: i + 1 }))}"
+            value="${esc(state.names[i] || '')}" data-idx="${i}" aria-label="${esc(t('names.aria', { n: i + 1 }))}">
         </label>`;
     }).join('');
 
     render(
       `<section class="screen">
-        <h2 class="h2 pop">Who's playing?</h2>
-        <p class="lede pop">Pop your names in! Leave one blank and you'll just be "Player 3" or whatever. No pressure!</p>
+        <h2 class="h2 pop">${t('names.h')}</h2>
+        <p class="lede pop">${t('names.lede')}</p>
         <div class="list">${rows}</div>
         <p class="error" id="nameErr" role="alert"></p>
         <div class="actions pop">
-          <button class="btn btn-ghost" data-act="back">Back</button>
-          <button class="btn btn-primary btn-xl" data-act="deal">Deal the words!</button>
+          <button class="btn btn-ghost" data-act="back">${t('names.back')}</button>
+          <button class="btn btn-primary btn-xl" data-act="deal">${t('names.deal')}</button>
         </div>
       </section>`,
       {
@@ -243,17 +258,18 @@
           go(countScreen);
         },
         deal: () => {
-          const names = saveNames();
-          const seen = new Map();
-          let dupe = null;
-          names.forEach((n) => {
+          saveNames();
+          const names = Array.from({ length: state.count }, (_, i) => playerName(i));
+          const seen = new Set();
+          const dupe = names.find((n) => {
             const k = n.toLowerCase();
-            if (seen.has(k)) dupe = n;
-            seen.set(k, true);
+            if (seen.has(k)) return true;
+            seen.add(k);
+            return false;
           });
           if (dupe) {
             const err = $('#nameErr');
-            err.textContent = `Two "${dupe}"s? Ooh, confusing! Give someone a nickname`;
+            err.textContent = t('names.dupe', { name: dupe });
             shake(err);
             return;
           }
@@ -275,16 +291,14 @@
   }
 
   function saveNames() {
-    const names = $$('.input', stage).map((inp, i) => inp.value.trim() || `Player ${i + 1}`);
     state.names = $$('.input', stage).map((inp) => inp.value.trim());
-    return names;
   }
 
   function startGame() {
-    const names = Array.from({ length: state.count }, (_, i) => (state.names[i] || '').trim() || `Player ${i + 1}`);
+    const names = Array.from({ length: state.count }, (_, i) => playerName(i));
     state.players = names.map((name, i) => ({ id: i, name, hue: Math.round((i * 360) / names.length) }));
     dealWords();
-    go(wordsScreen, 'Shhh!');
+    go(wordsScreen, t('wipe.shhh'));
   }
 
   // Deal a fresh group of words and pick a new oddball for the current players,
@@ -298,6 +312,7 @@
       p.alive = true;
     });
     state.round = 1;
+    state.starterRound = 0;
     state.votes = {};
     state.peeked = new Set();
     state.shown = null;
@@ -323,12 +338,12 @@
 
   async function rerollWords() {
     dealWords();
-    await go(wordsScreen, 'New words!');
-    toast('Fresh words dealt! Everyone peek again.');
+    await go(wordsScreen, t('wipe.newWords'));
+    toast(t('reroll.toast'));
   }
 
-  const REROLL_BUTTON = `<button class="btn btn-link pop" data-act="reroll">Someone doesn't know their word? Re-roll</button>`;
-  const rerollTap = (btn) => confirmTap(btn, 'Tap again to deal new words', rerollWords);
+  const rerollButton = () => `<button class="btn btn-link pop" data-act="reroll">${t('reroll.btn')}</button>`;
+  const rerollTap = (btn) => confirmTap(btn, t('reroll.confirm'), rerollWords);
 
   // Secret word rows (used on the words screen and the "forgot your word" modal)
   function wordRows(players) {
@@ -337,7 +352,7 @@
         (p) => `<div class="word-row card pop ${state.peeked.has(p.id) ? 'peeked' : ''}" data-id="${p.id}">
           ${badge(p)}
           <span class="pname">${esc(p.name)}</span>
-          <button class="btn btn-toggle" data-act="toggle" data-id="${p.id}" aria-pressed="false">Peek</button>
+          <button class="btn btn-toggle" data-act="toggle" data-id="${p.id}" aria-pressed="false">${t('peek')}</button>
           <div class="secret"><div><div class="secret-inner"></div></div></div>
         </div>`
       )
@@ -350,7 +365,7 @@
     $$('.word-row.showing', root).forEach((row) => {
       row.classList.remove('showing');
       const b = $('.btn-toggle', row);
-      b.textContent = 'Peek';
+      b.textContent = t('peek');
       b.setAttribute('aria-pressed', 'false');
       setTimeout(() => {
         if (!row.classList.contains('showing')) $('.secret-inner', row).innerHTML = '';
@@ -361,24 +376,25 @@
 
     const p = state.players[id];
     const row = $(`.word-row[data-id="${id}"]`, root);
-    $('.secret-inner', row).innerHTML = `<span class="secret-label">Your secret word is</span><span class="secret-word">${esc(p.word)}</span><span class="category-tag">Category: <b>${esc(state.pair.category)}</b></span><span class="secret-hint">Hide it before you pass it on!</span>`;
+    $('.secret-inner', row).innerHTML = `<span class="secret-label">${t('secret.label')}</span><span class="secret-word">${esc(p.word)}</span><span class="category-tag">${t('secret.category')}<b>${esc(categoryName())}</b></span><span class="secret-hint">${t('secret.hint')}</span>`;
     row.classList.add('showing', 'peeked');
     const b = $('.btn-toggle', row);
-    b.textContent = 'Hide';
+    b.textContent = t('hide');
     b.setAttribute('aria-pressed', 'true');
     state.shown = id;
     state.peeked.add(id);
   }
 
   function wordsScreen() {
+    state.shown = null;
     render(
       `<section class="screen">
-        <h2 class="h2 pop">Psst... secret words!</h2>
-        <p class="lede pop">Pass the device around. Find your name, tap <b>Peek</b> to see your word, then <b>Hide</b> it before handing it over. No peeking at other people's — we see you!</p>
+        <h2 class="h2 pop">${t('words.h')}</h2>
+        <p class="lede pop">${t('words.lede')}</p>
         <div class="list" id="wordList">${wordRows(state.players)}</div>
         <p class="progress pop" id="peekProgress"></p>
-        <button class="btn btn-primary btn-xl pop" data-act="ready" id="readyBtn">Everyone's seen it — let's go!</button>
-        ${REROLL_BUTTON}
+        <button class="btn btn-primary btn-xl pop" data-act="ready" id="readyBtn">${t('words.ready')}</button>
+        ${rerollButton()}
       </section>`,
       {
         reroll: rerollTap,
@@ -388,11 +404,11 @@
         },
         ready: () => {
           if (state.shown !== null) {
-            toast('Hide that word first, sneaky!');
+            toast(t('words.hideFirst'));
             shake($(`.word-row[data-id="${state.shown}"]`));
             return;
           }
-          go(statementScreen, 'Round 1!');
+          go(statementScreen, t('wipe.round', { n: 1 }));
         },
       }
     );
@@ -403,8 +419,7 @@
     const n = state.peeked.size;
     const total = state.players.length;
     const left = total - n;
-    $('#peekProgress').textContent =
-      left === 0 ? `Everyone's had a look!` : `${n} of ${total} have peeked — ${left} to go!`;
+    $('#peekProgress').textContent = left === 0 ? t('words.allPeeked') : t('words.progress', { n, total, left });
     $('#readyBtn').disabled = left > 0;
   }
 
@@ -416,10 +431,10 @@
     modalEl = document.createElement('div');
     modalEl.className = 'modal';
     modalEl.innerHTML = `<div class="modal-card">
-        <h3 class="h3">Forgot your word?</h3>
-        <p class="lede small">No worries, happens to the best of us. Peek, then hide!</p>
+        <h3 class="h3">${t('modal.h')}</h3>
+        <p class="lede small">${t('modal.lede')}</p>
         <div class="list">${wordRows(alive())}</div>
-        <button class="btn btn-primary" data-act="close">All good!</button>
+        <button class="btn btn-primary" data-act="close">${t('modal.close')}</button>
       </div>`;
     $$('.pop', modalEl).forEach((el, i) => el.style.setProperty('--d', i));
     modalEl.addEventListener('click', (e) => {
@@ -438,31 +453,30 @@
     setTimeout(() => el.remove(), 250);
   }
 
-  const STATEMENT_QUIPS = [
-    'Be clever — too obvious and the oddball catches on, too vague and you look sus!',
-    "Keep it sneaky! You want your crewmates to nod along, not the oddball.",
-    "Pro tip: if your word feels a bit off from everyone else's... play it cool.",
-  ];
-
   function statementScreen() {
     const list = alive();
-    const starter = pick(list);
-    const idx = list.indexOf(starter);
+    // Pick who goes first once per round, so re-drawing the screen keeps the same order.
+    if (state.starterRound !== state.round || !list.some((p) => p.id === state.starterId)) {
+      state.starterId = pick(list).id;
+      state.starterRound = state.round;
+    }
+    const idx = list.findIndex((p) => p.id === state.starterId);
+    const starter = list[idx];
     const order = [...list.slice(idx), ...list.slice(0, idx)];
     state.votes = {};
     render(
       `<section class="screen center">
-        <div class="chips pop"><span class="chip">Round ${state.round}</span><span class="chip chip-alt">${list.length} players left</span><span class="chip chip-cat">Category: ${esc(state.pair.category)}</span></div>
-        <h2 class="h2 pop">Statement time!</h2>
-        <p class="lede pop">Go around and each say <b>one true thing</b> about your secret word. ${pick(STATEMENT_QUIPS)}</p>
-        <div class="spotlight pop"><b>${esc(starter.name)}</b> kicks things off!</div>
+        <div class="chips pop"><span class="chip">${t('statement.round', { n: state.round })}</span><span class="chip chip-alt">${t('statement.left', { n: list.length })}</span><span class="chip chip-cat">${t('secret.category')}${esc(categoryName())}</span></div>
+        <h2 class="h2 pop">${t('statement.h')}</h2>
+        <p class="lede pop">${t('statement.lede', { quip: pick(window.I18N.list('quips')) })}</p>
+        <div class="spotlight pop">${t('statement.starter', { name: esc(starter.name) })}</div>
         <ol class="order">${order.map((p, i) => `<li class="order-item pop" style="--h:${p.hue}"><span class="order-num">${i + 1}</span>${esc(p.name)}</li>`).join('')}</ol>
-        <button class="btn btn-primary btn-xl pop" data-act="vote">Time to vote!</button>
-        <button class="btn btn-link pop" data-act="peek">Forgot your word?</button>
-        ${state.round === 1 ? REROLL_BUTTON : ''}
+        <button class="btn btn-primary btn-xl pop" data-act="vote">${t('statement.vote')}</button>
+        <button class="btn btn-link pop" data-act="peek">${t('statement.forgot')}</button>
+        ${state.round === 1 ? rerollButton() : ''}
       </section>`,
       {
-        vote: () => go(voteScreen, 'Vote time!'),
+        vote: () => go(voteScreen, t('wipe.vote')),
         peek: () => openPeekModal(),
         reroll: rerollTap,
       }
@@ -474,24 +488,24 @@
     list.forEach((p) => (state.votes[p.id] = state.votes[p.id] || 0));
     render(
       `<section class="screen">
-        <div class="chips pop"><span class="chip">Round ${state.round}</span></div>
-        <h2 class="h2 pop">Who's the oddball?</h2>
-        <p class="lede pop">On three, everyone point at who you think is faking it! Then tally up the votes here. 1... 2... 3...</p>
+        <div class="chips pop"><span class="chip">${t('statement.round', { n: state.round })}</span></div>
+        <h2 class="h2 pop">${t('vote.h')}</h2>
+        <p class="lede pop">${t('vote.lede')}</p>
         <div class="list">
           ${list
             .map(
               (p) => `<div class="vote-row card pop" data-id="${p.id}">
               ${badge(p)}
               <span class="pname">${esc(p.name)}</span>
-              <button class="btn btn-round btn-sm" data-act="minus" data-id="${p.id}" aria-label="Remove a vote for ${esc(p.name)}">−</button>
+              <button class="btn btn-round btn-sm" data-act="minus" data-id="${p.id}" aria-label="${t('vote.minus', { name: esc(p.name) })}">−</button>
               <span class="vote-count" aria-live="polite">${state.votes[p.id]}</span>
-              <button class="btn btn-round btn-sm" data-act="plus" data-id="${p.id}" aria-label="Add a vote for ${esc(p.name)}">+</button>
+              <button class="btn btn-round btn-sm" data-act="plus" data-id="${p.id}" aria-label="${t('vote.plus', { name: esc(p.name) })}">+</button>
             </div>`
             )
             .join('')}
         </div>
         <p class="progress pop" id="voteProgress"></p>
-        <button class="btn btn-primary btn-xl pop" data-act="lock" id="lockBtn">Lock it in!</button>
+        <button class="btn btn-primary btn-xl pop" data-act="lock" id="lockBtn">${t('vote.lock')}</button>
       </section>`,
       {
         plus: (btn) => changeVote(Number(btn.dataset.id), 1),
@@ -509,7 +523,7 @@
     const max = alive().length;
     const row = $(`.vote-row[data-id="${id}"]`);
     if (delta > 0 && total >= max) {
-      toast(`Only ${max} votes to go around — one each!`);
+      toast(t('vote.tooMany', { max }));
       shake($('#voteProgress'));
       return;
     }
@@ -533,8 +547,7 @@
       row.classList.toggle('leading', max > 0 && state.votes[p.id] === max);
     });
     const left = list.length - total;
-    $('#voteProgress').textContent =
-      left === 0 ? 'All votes are in! Lock it in when ready' : `${total} of ${list.length} votes counted — ${left} still to go`;
+    $('#voteProgress').textContent = left === 0 ? t('vote.allIn') : t('vote.progress', { total, count: list.length, left });
     $('#lockBtn').disabled = left !== 0;
   }
 
@@ -544,7 +557,7 @@
     const top = list.filter((p) => state.votes[p.id] === max);
     if (top.length > 1) {
       state.tied = top;
-      go(tieScreen, "It's a tie!");
+      go(tieScreen, t('wipe.tie'));
     } else {
       eliminate(top[0]);
     }
@@ -552,22 +565,23 @@
 
   function tieScreen() {
     const names = state.tied.map((p) => `<b>${esc(p.name)}</b>`);
-    const nameList = names.length === 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+    const and = t('tie.and');
+    const nameList = names.length === 2 ? names.join(and) : `${names.slice(0, -1).join(t('tie.comma'))}${and}${names[names.length - 1]}`;
     render(
       `<section class="screen center">
-        <h2 class="h2 pop">It's a tie!</h2>
-        <p class="lede pop">${nameList} are neck and neck! Time to <b>debate it out</b>! Make your case, throw some shade, and agree on who gets the boot.</p>
-        <p class="fine pop">Once you've all agreed, tap the person you're eliminating:</p>
+        <h2 class="h2 pop">${t('tie.h')}</h2>
+        <p class="lede pop">${t('tie.lede', { names: nameList })}</p>
+        <p class="fine pop">${t('tie.fine')}</p>
         <div class="tie-grid">
           ${state.tied.map((p) => `<button class="btn tie-btn pop" style="--h:${p.hue}" data-act="out" data-id="${p.id}">${badge(p)}<span>${esc(p.name)}</span></button>`).join('')}
         </div>
-        <button class="btn btn-ghost pop" data-act="revote">Actually, let's re-vote</button>
+        <button class="btn btn-ghost pop" data-act="revote">${t('tie.revote')}</button>
       </section>`,
       {
         out: (btn) => eliminate(state.players[Number(btn.dataset.id)]),
         revote: () => {
           state.votes = {};
-          go(voteScreen, 'Re-vote!');
+          go(voteScreen, t('wipe.revote'));
         },
       }
     );
@@ -576,55 +590,54 @@
   function eliminate(p) {
     p.alive = false;
     state.out = p;
+    state.revealed = false;
     if (p.isOddball) state.winner = 'crew';
     else if (alive().length <= 2) state.winner = 'oddball';
     else state.winner = null;
-    go(revealScreen, 'Dun dun dunnn...');
+    go(revealScreen, t('wipe.dun'));
   }
 
   function revealScreen() {
     const p = state.out;
     let nextLabel;
-    if (state.winner === 'crew') nextLabel = 'See who won';
-    else if (state.winner === 'oddball') nextLabel = 'Uh oh...';
-    else nextLabel = `On to round ${state.round + 1}!`;
+    if (state.winner === 'crew') nextLabel = t('reveal.seeWho');
+    else if (state.winner === 'oddball') nextLabel = t('reveal.uhoh');
+    else nextLabel = t('reveal.next', { n: state.round + 1 });
 
     render(
       `<section class="screen center reveal">
-        <p class="lede pop">The votes are in... and the group has decided...</p>
+        <p class="lede pop">${t('reveal.lede')}</p>
         <div class="big-name pop" style="--h:${p.hue}">${esc(p.name)}</div>
-        <p class="lede pop">is OUTTA HERE!</p>
-        <div class="suspense" id="suspense" aria-label="Revealing..."><span></span><span></span><span></span></div>
-        <div class="verdict-wrap" id="verdict" hidden>
-          <div class="verdict ${p.isOddball ? 'good' : 'bad'}">${p.isOddball ? 'THE ODDBALL!' : 'NOT the oddball'}</div>
+        <p class="lede pop">${t('reveal.out')}</p>
+        <div class="suspense" id="suspense" aria-label="${t('reveal.aria')}" ${state.revealed ? 'hidden' : ''}><span></span><span></span><span></span></div>
+        <div class="verdict-wrap" id="verdict" ${state.revealed ? '' : 'hidden'}>
+          <div class="verdict ${p.isOddball ? 'good' : 'bad'}">${p.isOddball ? t('reveal.odd') : t('reveal.notOdd')}</div>
           <p class="lede">${
             // Never show the eliminated player's word here: it would tip off the oddball.
             // Both words are revealed on the game over screen.
-            p.isOddball
-              ? `Nailed it! You caught the sneaky so-and-so!`
-              : state.winner === 'oddball'
-              ? `Oh no... and that leaves just two of you...`
-              : `Oops! The oddball is still among you...`
+            p.isOddball ? t('reveal.caught') : state.winner === 'oddball' ? t('reveal.lastTwo') : t('reveal.still')
           }</p>
           <button class="btn btn-primary btn-xl" data-act="next">${nextLabel}</button>
         </div>
       </section>`,
       {
         next: () => {
-          if (state.winner === 'crew') go(gameOverScreen, 'Crew wins!');
-          else if (state.winner === 'oddball') go(gameOverScreen, 'Oddball wins!');
+          if (state.winner === 'crew') go(gameOverScreen, t('wipe.crewWins'));
+          else if (state.winner === 'oddball') go(gameOverScreen, t('wipe.oddWins'));
           else {
             state.round += 1;
-            go(statementScreen, `Round ${state.round}!`);
+            go(statementScreen, t('wipe.round', { n: state.round }));
           }
         },
       }
     );
 
+    if (state.revealed) return; // re-drawn after the big moment: no need to replay it
     setTimeout(() => {
       const s = $('#suspense');
       const v = $('#verdict');
-      if (!s || !v) return;
+      if (!s || !v || state.revealed) return;
+      state.revealed = true;
       s.hidden = true;
       v.hidden = false;
       restartAnim(v, 'slam-in');
@@ -635,25 +648,21 @@
   }
 
   function gameOverScreen() {
-    const imp = oddball();
+    const odd = oddball();
     const crewWon = state.winner === 'crew';
     render(
       `<section class="screen center gameover ${crewWon ? 'crew' : 'imp'}">
-        <h2 class="headline pop"><span class="logo logo-sm">${letters(crewWon ? 'CREW WINS!' : 'ODDBALL WINS!')}</span></h2>
-        <p class="lede pop">${
-          crewWon
-            ? `You sniffed out <b>${esc(imp.name)}</b>! Absolutely cracking detective work, team.`
-            : `<b>${esc(imp.name)}</b> fooled the lot of you! Take a bow, you magnificent sneak.`
-        }</p>
-        <span class="chip chip-cat pop">Category: ${esc(state.pair.category)}</span>
+        <h2 class="headline pop"><span class="logo logo-sm">${letters(crewWon ? t('over.crew') : t('over.odd'))}</span></h2>
+        <p class="lede pop">${crewWon ? t('over.crewLede', { name: esc(odd.name) }) : t('over.oddLede', { name: esc(odd.name) })}</p>
+        <span class="chip chip-cat pop">${t('secret.category')}${esc(categoryName())}</span>
         <div class="words-reveal pop">
-          <div class="word-card crew-card"><span class="wc-label">Crew's word</span><span class="wc-word" style="--len:${longestWord(state.pair.crew)}">${esc(state.pair.crew)}</span></div>
-          <div class="vs">VS</div>
-          <div class="word-card imp-card"><span class="wc-label">${esc(imp.name)}'s word</span><span class="wc-word" style="--len:${longestWord(state.pair.oddball)}">${esc(state.pair.oddball)}</span></div>
+          <div class="word-card crew-card"><span class="wc-label">${t('over.crewWord')}</span><span class="wc-word" style="--len:${longestWord(state.pair.crew)}">${esc(state.pair.crew)}</span></div>
+          <div class="vs">${t('over.vs')}</div>
+          <div class="word-card imp-card"><span class="wc-label">${t('over.oddWord', { name: esc(odd.name) })}</span><span class="wc-word" style="--len:${longestWord(state.pair.oddball)}">${esc(state.pair.oddball)}</span></div>
         </div>
         <div class="actions stack pop">
-          <button class="btn btn-primary btn-xl" data-act="again">Play again!</button>
-          <button class="btn btn-ghost" data-act="change">Change players</button>
+          <button class="btn btn-primary btn-xl" data-act="again">${t('over.again')}</button>
+          <button class="btn btn-ghost" data-act="change">${t('over.change')}</button>
         </div>
       </section>`,
       {
@@ -664,6 +673,106 @@
     setTimeout(() => confetti.burst(220), 300);
     setTimeout(() => confetti.burst(140), 1100);
   }
+
+  // ---------- Language picker + feedback link ----------
+  // A custom dropdown (button + listbox) in the game's style. Works with mouse, touch
+  // and keyboard: arrows/Home/End move, Enter/Space choose, Escape/Tab close.
+  const langPicker = $('#langPicker');
+  const langButton = $('#langButton');
+  const langMenu = $('#langMenu');
+  const langCurrent = $('#langCurrent');
+  const feedbackLink = $('#feedbackLink');
+  const LANG_CODES = Object.keys(window.I18N.LANGS);
+  let langActive = 0; // index of the highlighted option while the menu is open
+
+  const CHECK_ICON = `<svg class="lang-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" /></svg>`;
+
+  function applyChrome() {
+    const { LANGS, lang } = window.I18N;
+    langButton.setAttribute('aria-label', `${t('lang.aria')}: ${LANGS[lang].label}`);
+    langMenu.setAttribute('aria-label', t('lang.aria'));
+    langCurrent.textContent = LANGS[lang].label;
+    langMenu.innerHTML = LANG_CODES.map((code) => {
+      const l = LANGS[code];
+      const on = code === lang;
+      return `<li class="lang-option ${on ? 'on' : ''}" role="option" id="lang-opt-${code}" data-lang="${code}" aria-selected="${on}" lang="${l.html}">
+          <span class="lang-text"><span class="lang-name">${l.label}</span>${l.hint ? `<span class="lang-hint" lang="en">${l.hint}</span>` : ''}</span>
+          ${CHECK_ICON}
+        </li>`;
+    }).join('');
+    feedbackLink.textContent = t('feedback');
+    feedbackLink.href = `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent('Oddball feedback')}`;
+  }
+
+  function setLangActive(i) {
+    langActive = (i + LANG_CODES.length) % LANG_CODES.length;
+    $$('.lang-option', langMenu).forEach((el, idx) => el.classList.toggle('active', idx === langActive));
+    langMenu.setAttribute('aria-activedescendant', `lang-opt-${LANG_CODES[langActive]}`);
+  }
+
+  const langMenuOpen = () => !langMenu.hidden;
+
+  function openLangMenu() {
+    langMenu.hidden = false;
+    langPicker.classList.add('open');
+    langButton.setAttribute('aria-expanded', 'true');
+    setLangActive(LANG_CODES.indexOf(window.I18N.lang));
+    langMenu.focus();
+  }
+
+  function closeLangMenu(returnFocus = false) {
+    if (!langMenuOpen()) return;
+    langMenu.hidden = true;
+    langPicker.classList.remove('open');
+    langButton.setAttribute('aria-expanded', 'false');
+    if (returnFocus) langButton.focus();
+  }
+
+  async function chooseLang(code) {
+    closeLangMenu(true);
+    if (code === window.I18N.lang || busy) return; // mid-transition: just try again in a moment
+    if (currentScreen === namesScreen) saveNames(); // keep anything typed so far
+    window.I18N.set(code);
+    applyChrome();
+    await go(currentScreen);
+  }
+
+  langButton.addEventListener('click', () => (langMenuOpen() ? closeLangMenu() : openLangMenu()));
+  langButton.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      openLangMenu();
+    }
+  });
+  langMenu.addEventListener('click', (e) => {
+    const opt = e.target.closest('.lang-option');
+    if (opt) chooseLang(opt.dataset.lang);
+  });
+  langMenu.addEventListener('mousemove', (e) => {
+    const opt = e.target.closest('.lang-option');
+    if (opt) setLangActive(LANG_CODES.indexOf(opt.dataset.lang));
+  });
+  langMenu.addEventListener('keydown', (e) => {
+    const moves = { ArrowDown: langActive + 1, ArrowUp: langActive - 1, Home: 0, End: LANG_CODES.length - 1 };
+    if (e.key in moves) {
+      e.preventDefault();
+      setLangActive(moves[e.key]);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      chooseLang(LANG_CODES[langActive]);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeLangMenu(true);
+    } else if (e.key === 'Tab') {
+      closeLangMenu();
+    }
+  });
+  // Tap or click anywhere else closes it.
+  document.addEventListener('pointerdown', (e) => {
+    if (langMenuOpen() && !langPicker.contains(e.target)) closeLangMenu();
+  });
+
+  applyChrome();
 
   // ---------- Confetti ----------
   const confetti = (() => {
@@ -732,5 +841,6 @@
   })();
 
   // ---------- Boot ----------
+  currentScreen = titleScreen;
   titleScreen();
 })();
