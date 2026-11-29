@@ -282,23 +282,53 @@
 
   function startGame() {
     const names = Array.from({ length: state.count }, (_, i) => (state.names[i] || '').trim() || `Player ${i + 1}`);
+    state.players = names.map((name, i) => ({ id: i, name, hue: Math.round((i * 360) / names.length) }));
+    dealWords();
+    go(wordsScreen, 'Shhh!');
+  }
+
+  // Deal a fresh group of words and pick a new oddball for the current players,
+  // resetting the game back to the start of round 1.
+  function dealWords() {
     state.pair = drawPair();
-    const impIdx = Math.floor(Math.random() * names.length);
-    state.players = names.map((name, i) => ({
-      id: i,
-      name,
-      hue: Math.round((i * 360) / names.length),
-      isOddball: i === impIdx,
-      word: i === impIdx ? state.pair.oddball : state.pair.crew,
-      alive: true,
-    }));
+    const oddIdx = Math.floor(Math.random() * state.players.length);
+    state.players.forEach((p, i) => {
+      p.isOddball = i === oddIdx;
+      p.word = p.isOddball ? state.pair.oddball : state.pair.crew;
+      p.alive = true;
+    });
     state.round = 1;
+    state.votes = {};
     state.peeked = new Set();
     state.shown = null;
     state.winner = null;
     state.out = null;
-    go(wordsScreen, 'Shhh!');
   }
+
+  // Re-roll needs a second tap within a few seconds, so nobody re-deals by accident.
+  function confirmTap(btn, label, action) {
+    if (btn.dataset.armed) return action();
+    const original = btn.textContent;
+    btn.dataset.armed = '1';
+    btn.textContent = label;
+    btn.classList.add('armed');
+    shake(btn);
+    setTimeout(() => {
+      if (!btn.isConnected) return;
+      delete btn.dataset.armed;
+      btn.textContent = original;
+      btn.classList.remove('armed');
+    }, 3000);
+  }
+
+  async function rerollWords() {
+    dealWords();
+    await go(wordsScreen, 'New words!');
+    toast('Fresh words dealt! Everyone peek again.');
+  }
+
+  const REROLL_BUTTON = `<button class="btn btn-link pop" data-act="reroll">Someone doesn't know their word? Re-roll</button>`;
+  const rerollTap = (btn) => confirmTap(btn, 'Tap again to deal new words', rerollWords);
 
   // Secret word rows (used on the words screen and the "forgot your word" modal)
   function wordRows(players) {
@@ -348,8 +378,10 @@
         <div class="list" id="wordList">${wordRows(state.players)}</div>
         <p class="progress pop" id="peekProgress"></p>
         <button class="btn btn-primary btn-xl pop" data-act="ready" id="readyBtn">Everyone's seen it — let's go!</button>
+        ${REROLL_BUTTON}
       </section>`,
       {
+        reroll: rerollTap,
         toggle: (btn) => {
           toggleWord(stage, Number(btn.dataset.id));
           updatePeekProgress();
@@ -427,10 +459,12 @@
         <ol class="order">${order.map((p, i) => `<li class="order-item pop" style="--h:${p.hue}"><span class="order-num">${i + 1}</span>${esc(p.name)}</li>`).join('')}</ol>
         <button class="btn btn-primary btn-xl pop" data-act="vote">Time to vote!</button>
         <button class="btn btn-link pop" data-act="peek">Forgot your word?</button>
+        ${state.round === 1 ? REROLL_BUTTON : ''}
       </section>`,
       {
         vote: () => go(voteScreen, 'Vote time!'),
         peek: () => openPeekModal(),
+        reroll: rerollTap,
       }
     );
   }

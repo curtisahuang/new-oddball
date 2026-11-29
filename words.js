@@ -34,7 +34,7 @@ window.COMMON_GROUPS = {
     ['Sprite', '7 Up', 'Ginger ale'],
     ['Vodka', 'Gin', 'White rum'],
     ['Whisky', 'Dark rum', 'Brandy'],
-    ['Lager', 'Ale', 'Stout'],
+    ['Lager', 'Stout'],
     ['Soy milk', 'Oat milk', 'Almond milk'],
   ],
   Brand: [
@@ -67,7 +67,7 @@ window.COMMON_GROUPS = {
     ['Doctor', 'Nurse', 'Dentist'],
     ['Pilot', 'Train driver', 'Ship captain'],
     ['Taxi driver', 'Bus driver', 'Delivery driver'],
-    ['Actor', 'Film director', 'Stunt double'],
+    ['Actor', 'Cameraman (Movie)', 'Stunt double'],
     ['Singer', 'Dancer', 'Rapper'],
     ['Teacher', 'Tutor', 'Coach'],
   ],
@@ -113,9 +113,7 @@ window.WORD_PACKS = {
     flag: '🇬🇧',
     groups: {
       Food: [
-        ['Fish and chips', 'Sunday roast', 'Full English'],
         ['Bangers and mash', "Shepherd's pie", 'Toad in the hole'],
-        ['Chips', 'Crisps'],
         ['Toast', 'Waffle', 'Crumpet'],
         ['Scone', 'Teacake', 'Hot cross bun'],
         ['Pancake', 'Crêpe'],
@@ -155,7 +153,6 @@ window.WORD_PACKS = {
       Object: [
         ['Umbrella', 'Raincoat', 'Wellies'],
         ['Trainers', 'Flip-flops', 'Sandals'],
-        ['Fiver', 'Tenner', 'Pound coin'],
       ],
       Transport: [
         ['Tube', 'Train', 'Bus'],
@@ -164,7 +161,7 @@ window.WORD_PACKS = {
         ['Football', 'Rugby', 'Cricket'],
       ],
       Event: [
-        ['Christmas', 'Easter', 'Bonfire Night'],
+        ['Christmas', 'Bonfire Night'],
       ],
     },
   },
@@ -268,8 +265,6 @@ window.WORD_PACKS = {
       Place: [
         ['Tokyo', 'Kyoto', 'Osaka'],
         ['Shibuya', 'Shinjuku', 'Harajuku'],
-        ['Onsen', 'Sento'],
-        ['Shrine', 'Temple'],
         ['Mount Fuji', 'Tokyo Tower', 'Tokyo Skytree'],
       ],
       Person: [
@@ -282,8 +277,8 @@ window.WORD_PACKS = {
       ],
       Object: [
         ['Suica', 'Pasmo', 'ICOCA'],
-        ['Kimono', 'Yukata', 'Jinbei'],
-        ['Raincoat', 'Umbrella', 'Poncho'],
+        ['Kimono', 'Yukata'],
+        ['Raincoat', 'Umbrella'],
       ],
       Activity: [
         ['Go', 'Shogi'],

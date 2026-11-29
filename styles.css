@@ -215,6 +215,7 @@ body {
   padding: 8px;
 }
 .btn-link:hover { box-shadow: none !important; }
+.btn-link.armed { color: var(--yellow); text-decoration-style: solid; }
 .btn-round {
   width: 64px;
   height: 64px;
