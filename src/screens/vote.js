@@ -1,75 +1,57 @@
-// "Who's the oddball?" screen: tally everyone's votes with +/− buttons.
+// "Who's the oddball?" screen: the group votes out loud (and talks any tie through),
+// then taps the player they picked and confirms to vote them out.
 
-import { render, go } from '../ui/router.js';
-import { $, restartAnim, shake, toast } from '../ui/dom.js';
-import { badge, chip, actionBar, listClass, screenClass } from '../ui/components.js';
+import { render } from '../ui/router.js';
+import { $, $$, restartAnim } from '../ui/dom.js';
+import { badge, chip, actionBar, screenClass } from '../ui/components.js';
 import { voteOut } from './reveal.js';
 import { state } from '../game/state.js';
-import { alive, ensureVoteCounts, changeVote, totalVotes, topVoteCount, tallyVotes } from '../game/rules.js';
+import { alive, toggleVoteChoice, votedPlayer } from '../game/rules.js';
 import { t } from '../i18n/index.js';
-import { esc } from '../utils.js';
+import { esc, longestWord } from '../utils.js';
 
-const voteRow = (p) => `<div class="vote-row card pop" data-id="${p.id}">
-    ${badge(p)}
-    <span class="pname">${esc(p.name)}</span>
-    <button class="btn btn-round btn-sm" data-act="minus" data-id="${p.id}" aria-label="${t('vote.minus', { name: esc(p.name) })}">−</button>
-    <span class="vote-count" aria-live="polite">${state.votes[p.id]}</span>
-    <button class="btn btn-round btn-sm" data-act="plus" data-id="${p.id}" aria-label="${t('vote.plus', { name: esc(p.name) })}">+</button>
-  </div>`;
+const pickButton = (p) => {
+  const on = state.voteChoice === p.id;
+  return `<button class="vote-pick pop ${on ? 'on' : ''}" style="--h:${p.hue}" data-act="pick" data-id="${p.id}" aria-pressed="${on}">
+      ${badge(p)}<span class="pname" style="--len:${longestWord(p.name)}">${esc(p.name)}</span>
+    </button>`;
+};
 
-// Highlight whoever's leading, and only allow locking in once every vote is cast.
-function updateVoteUI() {
-  const players = alive();
-  const top = topVoteCount();
-  players.forEach((p) => {
-    $(`.vote-row[data-id="${p.id}"]`).classList.toggle('leading', top > 0 && state.votes[p.id] === top);
+// Highlight the picked player and name them on the confirm button.
+function updateChoice() {
+  const chosen = votedPlayer();
+  $$('.vote-pick').forEach((btn) => {
+    const on = chosen && Number(btn.dataset.id) === chosen.id;
+    btn.classList.toggle('on', !!on);
+    btn.setAttribute('aria-pressed', !!on);
   });
-  const total = totalVotes();
-  const left = players.length - total;
-  $('#voteProgress').textContent = left === 0 ? t('vote.allIn') : t('vote.progress', { total, count: players.length, left });
-  $('#lockBtn').disabled = left !== 0;
+  const confirm = $('#confirmVote');
+  confirm.disabled = !chosen;
+  confirm.textContent = chosen ? t('vote.confirm', { name: chosen.name }) : t('vote.pick');
 }
 
-function onVote(id, delta) {
-  const row = $(`.vote-row[data-id="${id}"]`);
-  const result = changeVote(id, delta);
-  if (result === 'full') {
-    toast(t('vote.tooMany', { max: alive().length }));
-    shake($('#voteProgress'));
-    return;
-  }
-  if (result === 'empty') {
-    shake(row);
-    return;
-  }
-  const countEl = $('.vote-count', row);
-  countEl.textContent = state.votes[id];
-  restartAnim(countEl, 'bump');
-  updateVoteUI();
+function pick(btn) {
+  const chosen = toggleVoteChoice(Number(btn.dataset.id));
+  updateChoice();
+  // Same bounce for every card (deselecting just eases back via the CSS transition).
+  if (chosen !== null) restartAnim(btn, 'just-picked');
 }
 
-function lockIn() {
-  const result = tallyVotes();
-  if (result.tied) go('tie', t('wipe.tie'));
-  else voteOut(result.out);
+function confirm() {
+  const chosen = votedPlayer();
+  if (chosen) voteOut(chosen);
 }
 
 export function voteScreen() {
-  ensureVoteCounts();
   render(
     `<section class="${screenClass(alive().length)}">
       <div class="chips pop">${chip(t('statement.round', { n: state.round }))}</div>
       <h2 class="h2 pop">${t('vote.h')}</h2>
       <p class="lede pop">${t('vote.lede')}</p>
-      <div class="${listClass(alive().length)}">${alive().map(voteRow).join('')}</div>
-      ${actionBar(`<p class="progress" id="voteProgress"></p>
-        <button class="btn btn-primary btn-xl" data-act="lock" id="lockBtn">${t('vote.lock')}</button>`)}
+      <div class="vote-grid">${alive().map(pickButton).join('')}</div>
+      ${actionBar(`<button class="btn btn-primary btn-xl" data-act="confirm" id="confirmVote"></button>`)}
     </section>`,
-    {
-      plus: (btn) => onVote(Number(btn.dataset.id), 1),
-      minus: (btn) => onVote(Number(btn.dataset.id), -1),
-      lock: lockIn,
-    }
+    { pick, confirm }
   );
-  updateVoteUI();
+  updateChoice();
 }

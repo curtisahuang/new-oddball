@@ -3,9 +3,8 @@
 import { render, go } from '../ui/router.js';
 import { chip, actionBar } from '../ui/components.js';
 import { openPeekModal } from '../ui/peek-modal.js';
-import { rerollButton, rerollTap } from './words.js';
 import { state } from '../game/state.js';
-import { alive, categoryName, speakingOrder, resetVotes } from '../game/rules.js';
+import { alive, categoryName, speakingOrder, clearVoteChoice } from '../game/rules.js';
 import { t, list } from '../i18n/index.js';
 import { esc, pick } from '../utils.js';
 
@@ -14,7 +13,7 @@ const orderList = (order) =>
 
 export function statementScreen() {
   const { starter, order } = speakingOrder();
-  resetVotes();
+  clearVoteChoice();
   render(
     `<section class="screen center">
       <div class="chips pop">
@@ -26,12 +25,10 @@ export function statementScreen() {
       <ol class="order">${orderList(order)}</ol>
       ${actionBar(`<button class="btn btn-primary btn-xl" data-act="vote">${t('statement.vote')}</button>`)}
       <button class="btn btn-link pop" data-act="peek">${t('statement.forgot')}</button>
-      ${state.round === 1 ? rerollButton() : ''}
     </section>`,
     {
       vote: () => go('vote', t('wipe.vote')),
       peek: openPeekModal,
-      reroll: rerollTap,
     }
   );
 }

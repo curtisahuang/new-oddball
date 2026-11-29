@@ -14,7 +14,7 @@ export function startGame() {
   go('words', t('wipe.shhh'));
 }
 
-// ---------- Re-roll (also offered during round 1's statements) ----------
+// ---------- Re-roll (only offered here, while everyone is peeking) ----------
 
 async function rerollWords() {
   dealWords();
@@ -22,10 +22,10 @@ async function rerollWords() {
   toast(t('reroll.toast'));
 }
 
-export const rerollButton = () => `<button class="btn btn-link pop" data-act="reroll">${t('reroll.btn')}</button>`;
+const rerollButton = () => `<button class="btn btn-link pop" data-act="reroll">${t('reroll.btn')}</button>`;
 
 // Needs a second tap to confirm, so nobody re-deals by accident.
-export const rerollTap = (btn) => confirmTap(btn, t('reroll.confirm'), rerollWords);
+const rerollTap = (btn) => confirmTap(btn, t('reroll.confirm'), rerollWords);
 
 // ---------- Screen ----------
 

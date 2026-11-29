@@ -13,8 +13,7 @@ export const state = {
   round: 1,
   starterRound: 0, // which round `starterId` was picked for
   starterId: null,
-  votes: {}, // player id -> votes this round
-  tied: [], // players tied for most votes
+  voteChoice: null, // id of the player picked to be voted out this round
   out: null, // the player just voted out
   revealed: false, // has the current elimination verdict been shown yet?
   winner: null, // 'crew' | 'oddball'

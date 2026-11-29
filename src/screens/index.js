@@ -6,7 +6,6 @@ import { namesScreen } from './names.js';
 import { wordsScreen } from './words.js';
 import { statementScreen } from './statement.js';
 import { voteScreen } from './vote.js';
-import { tieScreen } from './tie.js';
 import { revealScreen } from './reveal.js';
 import { gameOverScreen } from './game-over.js';
 
@@ -17,7 +16,6 @@ export const screens = {
   words: wordsScreen,
   statement: statementScreen,
   vote: voteScreen,
-  tie: tieScreen,
   reveal: revealScreen,
   gameOver: gameOverScreen,
 };

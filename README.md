@@ -13,8 +13,10 @@ A pass-the-phone party game for 4–12 players. Everyone gets the same secret wo
 It's a static site with no build step, written as plain JavaScript modules. Browsers only load modules over http, so serve the folder rather than opening `index.html` directly:
 
 ```bash
-python3 -m http.server 5173
+python3 scripts/serve.py
 ```
+
+That's a plain static server that also turns off browser caching, so edits always show up on reload (`python3 -m http.server` works too, but the browser may keep using old copies of the JavaScript files).
 
 Then visit http://localhost:5173.
 
@@ -46,7 +48,7 @@ src/
   game/
     config.js           Player limits, feedback email
     state.js            The current game's state
-    rules.js            Dealing, speaking order, votes, elimination, winning
+    rules.js            Dealing, speaking order, voting out, winning
   screens/              One file per screen; index.js names them for the router
   ui/
     router.js           Switching screens with the wipe transition
@@ -61,6 +63,7 @@ src/
   words/                Word banks: index.js, common.js plus one file per region
 scripts/
   check-content.mjs     Checks words, translations and file paths
+  serve.py              Local dev server with caching turned off
 ```
 
 Screens never import each other; they switch with `go('screenName')` from `ui/router.js`. Game rules live in `game/rules.js` with no HTML, and screens just draw the result.

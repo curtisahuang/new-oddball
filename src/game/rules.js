@@ -1,4 +1,4 @@
-// The rules of Oddball: dealing words, taking turns, counting votes and deciding who
+// The rules of Oddball: dealing words, taking turns, voting someone out and deciding who
 // wins. No HTML here; screens call these and then draw whatever changed.
 
 import { state } from './state.js';
@@ -50,7 +50,7 @@ export function dealWords() {
   });
   state.round = 1;
   state.starterRound = 0;
-  state.votes = {};
+  state.voteChoice = null;
   state.peeked = new Set();
   state.shown = null;
   state.winner = null;
@@ -82,39 +82,20 @@ export function speakingOrder() {
 }
 
 // ---------- Voting ----------
+// Players vote out loud (and settle any tie by talking it over); the app just records
+// who the group picked. Tapping the picked player again clears the choice.
 
-export const resetVotes = () => {
-  state.votes = {};
+export const clearVoteChoice = () => {
+  state.voteChoice = null;
 };
 
-export const totalVotes = () =>
-  Object.entries(state.votes).reduce((sum, [id, v]) => sum + (state.players[id].alive ? v : 0), 0);
-
-// Make sure every player still in the game has a vote count (starting at 0).
-export const ensureVoteCounts = () => alive().forEach((p) => (state.votes[p.id] = state.votes[p.id] || 0));
-
-// Add (+1) or remove (-1) a vote for a player. Each player still in has one vote.
-// Returns 'ok', 'full' (all votes already cast) or 'empty' (they have none to remove).
-export function changeVote(id, delta) {
-  if (delta > 0 && totalVotes() >= alive().length) return 'full';
-  if (delta < 0 && state.votes[id] === 0) return 'empty';
-  state.votes[id] += delta;
-  return 'ok';
+export function toggleVoteChoice(id) {
+  state.voteChoice = state.voteChoice === id ? null : id;
+  return state.voteChoice;
 }
 
-// The most votes anyone has, or 0 if nobody has voted yet.
-export const topVoteCount = () => Math.max(0, ...alive().map((p) => state.votes[p.id]));
-
-// Who's out: { out: player } for a clear result, or { tied: [players] } for a tie.
-export function tallyVotes() {
-  const top = topVoteCount();
-  const leaders = alive().filter((p) => state.votes[p.id] === top);
-  if (leaders.length > 1) {
-    state.tied = leaders;
-    return { tied: leaders };
-  }
-  return { out: leaders[0] };
-}
+// The player currently picked to be voted out, or null.
+export const votedPlayer = () => (state.voteChoice === null ? null : state.players[state.voteChoice]);
 
 // ---------- Elimination ----------
 

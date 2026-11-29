@@ -116,36 +116,64 @@
 }
 
 /* ---------- Voting ---------- */
-.vote-row {
+/* A grid of players to pick from (two across even on a phone). The picked player turns
+   pink with a yellow ring; everyone else fades back a little. */
+.vote-grid {
   display: grid;
-  grid-template-columns: auto 1fr auto auto auto;
-  align-items: center;
-  gap: 10px;
-  transition: background 0.3s, transform 0.3s var(--bounce), box-shadow 0.3s;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
 }
-.vote-count {
-  font-family: var(--display);
-  font-size: 28px;
-  min-width: 1.3em;
-  text-align: center;
-  display: inline-block;
-}
-.vote-row.leading { background: #fff2b8; transform: scale(1.02); box-shadow: 0 7px 0 var(--pink); }
-
-/* ---------- Tie ---------- */
-.tie-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; width: 100%; }
-.tie-btn {
-  border-radius: var(--radius);
-  background: hsl(var(--h) 90% 70%);
+.vote-pick {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 16px 12px;
-  font-size: 20px;
-  overflow-wrap: anywhere;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 8px;
+  font: inherit;
+  font-weight: 900;
+  color: var(--ink);
+  text-align: center;
+  container-type: inline-size;
+  background: var(--paper);
+  border: 4px solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 0 var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.2s var(--bounce), background 0.2s, color 0.2s, box-shadow 0.2s, opacity 0.2s;
 }
-.tie-btn .badge { width: 56px; height: 56px; font-size: 26px; background: #fff; }
+/* Long names shrink to fit on one line instead of breaking mid-word. */
+.vote-pick .pname {
+  max-width: 100%;
+  font-size: clamp(12px, calc(150cqi / max(9, var(--len, 9))), 17px);
+  line-height: 1.2;
+  overflow-wrap: break-word;
+}
+.vote-pick .badge { width: 40px; height: 40px; font-size: 18px; }
+@media (hover: hover) {
+  .vote-pick:hover { transform: translateY(-2px) rotate(-1deg); }
+}
+.vote-pick:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--ink); }
+.vote-pick:focus-visible { outline: 4px solid var(--cyan); outline-offset: 3px; }
+.vote-pick.on {
+  background: var(--pink);
+  color: #fff;
+  transform: scale(1.04) rotate(-1.5deg);
+  box-shadow: 0 6px 0 var(--ink), 0 0 0 4px var(--yellow);
+}
+.vote-pick.on .badge { background: #fff; }
+/* Bounce when picked. The selector is specific enough to override the cards' pop-in
+   animation (including the mirrored one on even cards), and it ends exactly on the
+   picked tilt so there's no snap afterwards. */
+.vote-grid .vote-pick.on.just-picked { animation: pickPop 0.45s var(--bounce); }
+@keyframes pickPop {
+  0% { transform: scale(1) rotate(0); }
+  45% { transform: scale(1.14) rotate(-5deg); }
+  100% { transform: scale(1.04) rotate(-1.5deg); }
+}
+.vote-grid:has(.vote-pick.on) .vote-pick:not(.on) { opacity: 0.6; }
 
 /* ---------- Reveal ---------- */
 .big-name {

@@ -25,8 +25,17 @@ export const currentScreen = () => current;
 export function render(html, actions = {}) {
   const stage = $('#stage');
   stage.innerHTML = html;
-  // Stagger the pop-in animation of each .pop element in order.
-  $$('.pop', stage).forEach((el, i) => el.style.setProperty('--d', i));
+  // Stagger the pop-in animation of each .pop element in order. Once an element has
+  // popped in, drop the class: otherwise any later animation change on it (e.g. a vote
+  // card being un-picked) makes the browser replay the pop-in from scratch.
+  $$('.pop', stage).forEach((el, i) => {
+    el.style.setProperty('--d', i);
+    el.addEventListener('animationend', function done(e) {
+      if (e.target !== el || !e.animationName.startsWith('popIn')) return;
+      el.classList.remove('pop');
+      el.removeEventListener('animationend', done);
+    });
+  });
   stage.onclick = (e) => {
     const btn = e.target.closest('[data-act]');
     if (!btn || btn.disabled || busy) return;
